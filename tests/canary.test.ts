@@ -55,6 +55,19 @@ const abort = () => {
   throw e;
 };
 
+// The headers arrive, then the body stream errors: the generated client's body read fails.
+const streamFail = (name: string, status: number) => () =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        const e = new DOMException(`stream ${name} ${ACCESS_TOKEN}`, name);
+        (e as { cause?: unknown }).cause = new Error(CLIENT_SECRET);
+        controller.error(e);
+      },
+    }),
+    { status, headers: { 'content-type': 'application/json' } }
+  );
+
 let output: string[];
 beforeEach(() => {
   output = [];
@@ -151,6 +164,9 @@ const cases: Array<[string, Handler, Handler, string]> = [
   ['API timeout', tokenOk, timeout, 'NetworkSdkError'],
   ['API abort', tokenOk, abort, 'CancelSdkError'],
   ['API 500', tokenOk, echo(500), 'HttpSdkError'],
+  ['API body stream error (200)', tokenOk, streamFail('Error', 200), 'NetworkSdkError'],
+  ['API body stream error (500)', tokenOk, streamFail('Error', 500), 'NetworkSdkError'],
+  ['API body stream abort', tokenOk, streamFail('AbortError', 200), 'CancelSdkError'],
 ];
 
 describe('credential canary', () => {

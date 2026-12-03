@@ -6,9 +6,11 @@ import {
   type ValidationMode,
 } from './config';
 import {
+  cancelError,
   httpError,
   isSchemaError,
   isSdkError,
+  networkError,
   safeUrl,
   toValidationIssues,
   validationError,
@@ -542,6 +544,13 @@ export class ConsoleClient {
       (!result.response || result.response.ok)
     ) {
       throw result.error;
+    }
+    // Any other Error instance is a failure reading the response body (the stream errored or
+    // was aborted after the headers arrived): a parsed body is never an Error. Map it to a
+    // sanitized SDK error so the raw error (message, cause) never reaches HttpSdkError.body.
+    if (result.error instanceof Error && !isSdkError(result.error)) {
+      if (result.error.name === 'AbortError') throw cancelError(operationId);
+      throw networkError(operationId, result.error);
     }
     if (result.error !== undefined || (result.response && !result.response.ok)) {
       const status = result.response?.status ?? 0;
