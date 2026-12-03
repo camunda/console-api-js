@@ -190,9 +190,46 @@ export function createConsoleFetch(options: TransportOptions): OperationFetch {
         await sleep(delay);
         continue;
       }
-      return response;
+      return sanitizeBody(response, operationId);
     }
   };
+}
+
+/**
+ * Re-wrap the response body so a failure while reading it (the stream errors or is aborted
+ * after the headers arrived) rejects with a sanitized CancelSdkError / NetworkSdkError, whatever
+ * the raw reason was (an Error, a string or an object). This is the shared boundary for the
+ * facade and for low-level `client.client.*` calls, so the raw reason can never reach a caller,
+ * a log or `HttpSdkError.body`.
+ */
+function sanitizeBody(response: Response, operationId: string): Response {
+  if (!response.body) return response;
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        controller.error(
+          (error as { name?: unknown })?.name === 'AbortError'
+            ? cancelError(operationId)
+            : networkError(operationId, error)
+        );
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  const wrapped = new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+  Object.defineProperty(wrapped, 'url', { value: response.url });
+  return wrapped;
 }
 
 /** Resolve the effective per-call policy: `false` disables retry, a partial policy merges. */

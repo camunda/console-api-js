@@ -57,12 +57,17 @@ const abort = () => {
 
 // The headers arrive, then the body stream errors: the generated client's body read fails.
 const streamFail = (name: string, status: number) => () =>
+  streamReject(status, () => {
+    const e = new DOMException(`stream ${name} ${ACCESS_TOKEN}`, name);
+    (e as { cause?: unknown }).cause = new Error(CLIENT_SECRET);
+    return e;
+  });
+// The body stream rejects with an arbitrary (possibly non-Error) reason.
+const streamReject = (status: number, reason: () => unknown) =>
   new Response(
     new ReadableStream({
       start(controller) {
-        const e = new DOMException(`stream ${name} ${ACCESS_TOKEN}`, name);
-        (e as { cause?: unknown }).cause = new Error(CLIENT_SECRET);
-        controller.error(e);
+        controller.error(reason());
       },
     }),
     { status, headers: { 'content-type': 'application/json' } }
@@ -167,6 +172,22 @@ const cases: Array<[string, Handler, Handler, string]> = [
   ['API body stream error (200)', tokenOk, streamFail('Error', 200), 'NetworkSdkError'],
   ['API body stream error (500)', tokenOk, streamFail('Error', 500), 'NetworkSdkError'],
   ['API body stream abort', tokenOk, streamFail('AbortError', 200), 'CancelSdkError'],
+  ...[200, 500].flatMap(
+    (status): Array<[string, Handler, Handler, string]> => [
+      [
+        `API body stream rejects with a string (${status})`,
+        tokenOk,
+        () => streamReject(status, () => `stream ${ACCESS_TOKEN} ${CLIENT_SECRET}`),
+        'NetworkSdkError',
+      ],
+      [
+        `API body stream rejects with an object (${status})`,
+        tokenOk,
+        () => streamReject(status, () => ({ token: ACCESS_TOKEN, secret: CLIENT_SECRET })),
+        'NetworkSdkError',
+      ],
+    ]
+  ),
 ];
 
 describe('credential canary', () => {
@@ -184,6 +205,39 @@ describe('credential canary', () => {
       assertClean(label, err, events, c);
     });
   }
+
+  // Low-level `client.client.*` calls share the transport, so body-read failures are sanitized
+  // there too, in both throwOnError modes.
+  for (const [label, api] of [
+    ['stream Error', streamFail('Error', 200)],
+    ['stream Error 500', streamFail('Error', 500)],
+    ['stream string', () => streamReject(200, () => `s ${ACCESS_TOKEN} ${CLIENT_SECRET}`)],
+    ['stream object', () => streamReject(500, () => ({ t: ACCESS_TOKEN, s: CLIENT_SECRET }))],
+  ] as Array<[string, Handler]>) {
+    for (const throwOnError of [false, true]) {
+      it(`low-level call, ${label}, throwOnError=${throwOnError}: no sentinel leaks`, async () => {
+        const { c, events } = client(makeFetch(tokenOk, api));
+        let err: unknown;
+        try {
+          const r = (await c.client.get({ url: '/clusters', throwOnError })) as {
+            error?: unknown;
+          };
+          err = r.error;
+        } catch (e) {
+          err = e;
+        }
+        expect((err as Error).name).toBe('NetworkSdkError');
+        assertClean(label, err, events, c);
+      });
+    }
+  }
+
+  it('a parsed non-2xx API body is still surfaced as HttpSdkError.body', async () => {
+    const { c } = client(makeFetch(tokenOk, () => Response.json({ e: 1 }, { status: 500 })));
+    const err = (await failure(c.getClusters())) as { name: string; body: unknown };
+    expect(err.name).toBe('HttpSdkError');
+    expect(err.body).toEqual({ e: 1 });
+  });
 
   it('API 401 followed by a failed token refresh: no sentinel leaks', async () => {
     let tokenCalls = 0;

@@ -535,14 +535,11 @@ export class ConsoleClient {
       });
     }
     // An SDK error thrown by a wrapped validator (fanatical) or by the transport (network
-    // failure) surfaces in `error`; pass it through rather than wrapping it as an HTTP error.
-    // Only a real Error instance with no response or a 2xx response qualifies: a parsed non-2xx
-    // body shaped like an SdkError must still go through the sanitized httpError wrapper.
-    if (
-      result.error instanceof Error &&
-      isSdkError(result.error) &&
-      (!result.response || result.response.ok)
-    ) {
+    // failure, or a sanitized body-read failure on any status) surfaces in `error`; pass it
+    // through rather than wrapping it as an HTTP error. Only a real Error instance qualifies: a
+    // parsed body (JSON or text) is never an Error, so an SdkError-shaped body still goes through
+    // the httpError wrapper.
+    if (result.error instanceof Error && isSdkError(result.error)) {
       throw result.error;
     }
     // Any other Error instance is a failure reading the response body (the stream errored or
