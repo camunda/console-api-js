@@ -102,12 +102,15 @@ describe('transport', () => {
     expect((await get.send('https://console.test/x')).status).toBe(200);
 
     const post = setup(fail);
-    await expect(
-      post.send('https://console.test/x', { method: 'POST', body: '{}' })
-    ).rejects.toMatchObject({
+    const err = await post
+      .send('https://console.test/x', { method: 'POST', body: '{}' })
+      .catch((e: unknown) => e);
+    // The raw fetch error is not attached: only a fixed message and an allow-listed code.
+    expect(err).toMatchObject({
       name: 'NetworkSdkError',
-      cause: expect.objectContaining({ message: 'fetch failed' }),
+      message: 'unknown: network request failed',
     });
+    expect((err as Error).cause).toBeUndefined();
     expect(api(post.calls)).toHaveLength(1);
   });
 

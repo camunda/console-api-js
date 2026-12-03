@@ -28,4 +28,5 @@ export {
 } from './errors';
 export type * from './gen/types.gen';
 export * as schemas from './gen/zod.gen';
+export { Secret } from './secret';
 export { USER_AGENT_PRODUCT, VERSION } from './version';

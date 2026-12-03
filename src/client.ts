@@ -9,6 +9,7 @@ import {
   httpError,
   isSchemaError,
   isSdkError,
+  safeUrl,
   toValidationIssues,
   validationError,
 } from './errors';
@@ -921,31 +922,29 @@ export function createConsoleClient(options: ConsoleClientOptions = {}): Console
 }
 
 /**
- * Resolve config without throwing, for logger construction. The real `resolveConfig` call in
- * the constructor re-checks and throws `CamundaConfigurationError` on any problem.
+ * Resolve the log level without throwing, for logger construction. Only `logLevel` is kept, so
+ * no second copy of the credentials outlives this call. The real `resolveConfig` call in the
+ * constructor re-checks and throws `CamundaConfigurationError` on any problem.
  */
 function resolveConfigLenient(
   config: ConsoleConfig | undefined,
   env: Record<string, string | undefined> | undefined
 ): { logLevel: ResolvedConfig['logLevel'] } {
   try {
-    return resolveConfig(config, env, () => {});
+    return { logLevel: resolveConfig(config, env, () => {}).logLevel };
   } catch {
     return { logLevel: 'error' };
   }
 }
 
-/** The effective config for logging, with secrets masked. */
+/** The effective config for logging, with credentials replaced by a fixed `[REDACTED]`. */
 function redactedConfig(config: ResolvedConfig): Record<string, unknown> {
   return {
     ...config,
-    clientId: mask(config.clientId),
-    clientSecret: mask(config.clientSecret),
+    clientId: '[REDACTED]',
+    clientSecret: '[REDACTED]',
+    oauthUrl: safeUrl(config.oauthUrl),
+    baseUrl: safeUrl(config.baseUrl),
     customRootCert: config.customRootCert ? '[present]' : undefined,
   };
-}
-
-function mask(value: string): string {
-  if (value.length <= 4) return '*'.repeat(value.length);
-  return `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
 }

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TokenProvider } from './auth';
-import { networkError } from './errors';
+import { cancelError, networkError } from './errors';
 import type { Logger } from './logger';
 
 /**
@@ -160,7 +160,7 @@ export function createConsoleFetch(options: TransportOptions): OperationFetch {
           await sleep(delay);
           continue;
         }
-        if ((error as { name?: unknown })?.name === 'AbortError') throw error;
+        if ((error as { name?: unknown })?.name === 'AbortError') throw cancelError(operationId);
         logger?.debug('http.network.failed', { operationId, attempt: attempt + 1, maxAttempts });
         throw networkError(operationId, error);
       }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CamundaConfigurationError, parseValidation, resolveConfig, SCHEMA } from '../src/config';
+import { Secret } from '../src/secret';
 
 const creds = { CAMUNDA_CONSOLE_CLIENT_ID: 'a', CAMUNDA_CONSOLE_CLIENT_SECRET: 'b' };
 
@@ -8,8 +9,8 @@ describe('resolveConfig', () => {
     expect(
       resolveConfig({ CAMUNDA_CONSOLE_CLIENT_ID: 'a', CAMUNDA_CONSOLE_CLIENT_SECRET: 'b' }, {})
     ).toEqual({
-      clientId: 'a',
-      clientSecret: 'b',
+      clientId: expect.any(Secret),
+      clientSecret: expect.any(Secret),
       baseUrl: SCHEMA.CAMUNDA_CONSOLE_BASE_URL.default,
       oauthUrl: SCHEMA.CAMUNDA_CONSOLE_OAUTH_URL.default,
       audience: SCHEMA.CAMUNDA_CONSOLE_OAUTH_AUDIENCE.default,
@@ -32,9 +33,9 @@ describe('resolveConfig', () => {
         CAMUNDA_CONSOLE_OAUTH_AUDIENCE: 'aud',
       }
     );
+    expect(c.clientId.reveal()).toBe('env-id');
+    expect(c.clientSecret.reveal()).toBe('env-secret');
     expect(c).toMatchObject({
-      clientId: 'env-id',
-      clientSecret: 'env-secret',
       baseUrl: 'https://example.test',
       oauthUrl: 'https://login.example.test/oauth/token',
       audience: 'aud',
@@ -58,9 +59,28 @@ describe('resolveConfig', () => {
       { CAMUNDA_CONSOLE_CLIENT_ID: 'explicit', CAMUNDA_SDK_VALIDATION: 'none' },
       { ...creds, CAMUNDA_SDK_VALIDATION: 'strict' }
     );
-    expect(c.clientId).toBe('explicit');
+    expect(c.clientId.reveal()).toBe('explicit');
     expect(c.reqValidation).toBe('none');
     expect(c.resValidation).toBe('none');
+  });
+
+  it('wraps credentials in Secret, and accepts a Secret as input', () => {
+    const secret = new Secret('from-secret');
+    const c = resolveConfig(
+      { CAMUNDA_CONSOLE_CLIENT_ID: 'plain', CAMUNDA_CONSOLE_CLIENT_SECRET: secret },
+      {}
+    );
+    expect(c.clientSecret).toBe(secret);
+    expect(c.clientId).toBeInstanceOf(Secret);
+    expect(c.clientId.reveal()).toBe('plain');
+    expect(String(c.clientSecret)).toBe('[REDACTED]');
+    expect(JSON.stringify(c)).not.toMatch(/plain|from-secret/);
+  });
+
+  it('rejects an empty Secret as a missing credential', () => {
+    expect(() =>
+      resolveConfig({ ...creds, CAMUNDA_CONSOLE_CLIENT_SECRET: new Secret('') }, {})
+    ).toThrow(/CAMUNDA_CONSOLE_CLIENT_SECRET/);
   });
 
   it('names every missing credential', () => {

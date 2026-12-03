@@ -8,6 +8,8 @@
  * names match OCA exactly.
  */
 
+import type { Secret } from './secret';
+
 export type ValidationMode = 'none' | 'warn' | 'strict' | 'fanatical';
 
 export const SCHEMA = {
@@ -95,7 +97,12 @@ export type EnvVarValue<K extends EnvVarKey> = PrimitiveType<(typeof SCHEMA)[K]>
  * keyed by their environment variable names, as in OCA. Explicit config wins over the
  * environment, which wins over defaults.
  */
-export type ConsoleConfig = Partial<{ [K in EnvVarKey]: EnvVarValue<K> }>;
+/** Credential keys: these accept a {@link Secret} as well as a plain string. */
+export type CredentialKey = 'CAMUNDA_CONSOLE_CLIENT_ID' | 'CAMUNDA_CONSOLE_CLIENT_SECRET';
+
+export type ConsoleConfig = Partial<{
+  [K in EnvVarKey]: K extends CredentialKey ? EnvVarValue<K> | Secret : EnvVarValue<K>;
+}>;
 
 export function isSecret(key: EnvVarKey): boolean {
   return 'secret' in SCHEMA[key] && SCHEMA[key].secret === true;

@@ -3,7 +3,7 @@
  * `npm run sync-readme`. This file is typechecked, so README examples always compile.
  */
 //#region Import
-import { createConsoleClient, isSdkError } from '@camunda8/console-api';
+import { createConsoleClient, isSdkError, Secret } from '@camunda8/console-api';
 //#endregion Import
 
 export async function usage() {
@@ -35,6 +35,18 @@ export function explicitConfig() {
     },
   });
   //#endregion ExplicitConfig
+  return consoleApi;
+}
+
+export function secretConfig(loadSecretFromVault: () => string) {
+  //#region SecretConfig
+  const consoleApi = createConsoleClient({
+    config: {
+      CAMUNDA_CONSOLE_CLIENT_ID: '...',
+      CAMUNDA_CONSOLE_CLIENT_SECRET: new Secret(loadSecretFromVault()),
+    },
+  });
+  //#endregion SecretConfig
   return consoleApi;
 }
 

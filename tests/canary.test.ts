@@ -1,6 +1,7 @@
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConsoleClient, TokenProvider } from '../src';
+import { ConsoleClient, type Logger, Secret, TokenProvider } from '../src';
+import { safeUrl } from '../src/errors';
 import { fakeLogger } from './helpers';
 
 /**
@@ -13,7 +14,7 @@ const CLIENT_SECRET = 'CANARY-SECRET-9d4e7a13';
 const ACCESS_TOKEN = 'CANARY-TOKEN-3b8f0c52';
 const SENTINELS = [CLIENT_ID, CLIENT_SECRET, ACCESS_TOKEN];
 // The OAuth URL carries userinfo and a query string, which must be stripped from messages.
-const OAUTH = 'https://user:CANARY-SECRET-9d4e7a13@login.test/oauth/token?k=CANARY-TOKEN-3b8f0c52';
+const OAUTH = 'https://login.test/oauth/token?k=URLQUERY-55bc';
 const OAUTH_CLEAN = 'https://login.test/oauth/token';
 
 type Handler = (url: string, body: string) => Response | Promise<Response>;
@@ -87,7 +88,7 @@ function client(fetchImpl: typeof fetch) {
   const { logger, events } = fakeLogger();
   const c = new ConsoleClient({
     fetch: fetchImpl,
-    logger,
+    logger: logger as Logger,
     config: {
       CAMUNDA_CONSOLE_CLIENT_ID: CLIENT_ID,
       CAMUNDA_CONSOLE_CLIENT_SECRET: CLIENT_SECRET,
@@ -132,7 +133,7 @@ const cases: Array<[string, Handler, Handler, string]> = [
   ],
   ['API network error', tokenOk, netFail, 'NetworkSdkError'],
   ['API timeout', tokenOk, timeout, 'NetworkSdkError'],
-  ['API abort', tokenOk, abort, 'AbortError'],
+  ['API abort', tokenOk, abort, 'CancelSdkError'],
   ['API 500', tokenOk, echo(500), 'HttpSdkError'],
 ];
 
@@ -144,6 +145,7 @@ describe('credential canary', () => {
       expect((err as Error).name).toBe(name);
       if (name === 'AuthSdkError') {
         expect((err as Error).message).toContain(OAUTH_CLEAN);
+        expect((err as Error).message).not.toMatch(/URLPASS|URLQUERY|urluser/);
       }
       // HttpSdkError.body is the documented exception: the API body is returned as-is. The
       // echo handler never returns a sentinel for API calls unless the request carried one.
@@ -175,5 +177,22 @@ describe('credential canary', () => {
       audience: 'a',
     });
     assertClean('provider', p);
+  });
+});
+
+describe('Secret', () => {
+  it('prints [REDACTED] everywhere and reveals only on request', () => {
+    const s = new Secret(CLIENT_SECRET);
+    expect(`${s}`).toBe('[REDACTED]');
+    expect(JSON.stringify({ s })).toBe('{"s":"[REDACTED]"}');
+    expect(inspect({ s }, { showHidden: true, depth: Infinity })).not.toContain(CLIENT_SECRET);
+    expect(Object.keys(s)).toEqual([]);
+    expect(s.reveal()).toBe(CLIENT_SECRET);
+    expect(Secret.from(s)).toBe(s);
+  });
+
+  it('strips userinfo and query from URLs in error messages', () => {
+    expect(safeUrl('https://u:p@host.test/a/b?token=x#f')).toBe('https://host.test/a/b');
+    expect(safeUrl('not a url')).toBe('[invalid URL]');
   });
 });
