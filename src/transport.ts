@@ -240,8 +240,21 @@ function sanitizeBody(response: Response, operationId: string): Response {
     statusText: response.statusText,
     headers: response.headers,
   });
-  Object.defineProperty(wrapped, 'url', { value: response.url });
-  return wrapped;
+  return withMetadata(wrapped, response.url, response.redirected);
+}
+
+/**
+ * `new Response()` resets `url` and `redirected`; restore them from the original response, and
+ * keep them on every `clone()` too (callers such as the generated client clone before reading).
+ */
+function withMetadata(response: Response, url: string, redirected: boolean): Response {
+  const clone = response.clone.bind(response);
+  Object.defineProperties(response, {
+    url: { value: url },
+    redirected: { value: redirected },
+    clone: { value: () => withMetadata(clone(), url, redirected) },
+  });
+  return response;
 }
 
 /** Resolve the effective per-call policy: `false` disables retry, a partial policy merges. */

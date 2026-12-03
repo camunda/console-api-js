@@ -49,6 +49,24 @@ describe('transport', () => {
     ]);
   });
 
+  it('keeps url and redirected on the wrapped response and its clones', async () => {
+    const t = setup(() => {
+      const r = new Response('{}', { status: 200 });
+      Object.defineProperties(r, {
+        url: { value: 'https://console.test/final' },
+        redirected: { value: true },
+      });
+      return r;
+    });
+    const res = await t.send('https://console.test/clusters');
+    const copy = res.clone().clone();
+    for (const r of [res, copy]) {
+      expect(r.url).toBe('https://console.test/final');
+      expect(r.redirected).toBe(true);
+    }
+    expect(await copy.text()).toBe('{}');
+  });
+
   it('returns a second 401 rather than looping', async () => {
     const t = setup(() => new Response(null, { status: 401 }));
     const res = await t.send('https://console.test/clusters');
