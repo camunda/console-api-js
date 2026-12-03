@@ -11,6 +11,7 @@ import {
   isSchemaError,
   isSdkError,
   networkError,
+  parseError,
   safeUrl,
   toValidationIssues,
   validationError,
@@ -28,6 +29,7 @@ import {
   resolveRetryPolicy,
   runWithContext,
   type TransportContext,
+  transportContext,
 } from './transport';
 import { buildUserAgent } from './version';
 
@@ -371,6 +373,10 @@ export class ConsoleClient {
       throwOnError: false,
       fetch: this.transport as typeof fetch,
     });
+    // The generated client parses JSON itself; a malformed body makes JSON.parse throw a
+    // SyntaxError that quotes the body text. Map any raw (non-SDK, non-schema) Error to a
+    // sanitized one here, so low-level `client.client.*` calls are covered as well as the facade.
+    this.client.interceptors.error.use((error) => sanitizeRawError(error));
     this.logger.debug('config.hydrated', { config: redactedConfig(this.config) });
   }
 
@@ -546,8 +552,7 @@ export class ConsoleClient {
     // was aborted after the headers arrived): a parsed body is never an Error. Map it to a
     // sanitized SDK error so the raw error (message, cause) never reaches HttpSdkError.body.
     if (result.error instanceof Error && !isSdkError(result.error)) {
-      if (result.error.name === 'AbortError') throw cancelError(operationId);
-      throw networkError(operationId, result.error);
+      throw sanitizeRawError(result.error, operationId);
     }
     if (result.error !== undefined || (result.response && !result.response.ok)) {
       const status = result.response?.status ?? 0;
@@ -953,4 +958,17 @@ function redactedConfig(config: ResolvedConfig): Record<string, unknown> {
     baseUrl: safeUrl(config.baseUrl),
     customRootCert: config.customRootCert ? '[present]' : undefined,
   };
+}
+
+/**
+ * Map a raw Error from the generated client (a body parse failure, an aborted or failed body
+ * read) to a sanitized SDK error. SDK errors, schema errors and parsed bodies (never an Error)
+ * pass through unchanged. The raw error is never attached or interpolated.
+ */
+function sanitizeRawError(error: unknown, operationId?: string): unknown {
+  if (!(error instanceof Error) || isSdkError(error) || isSchemaError(error)) return error;
+  const id = operationId ?? transportContext.getStore()?.operationId ?? 'unknown';
+  if (error.name === 'AbortError') return cancelError(id);
+  if (error.name === 'SyntaxError') return parseError(id);
+  return networkError(id, error);
 }

@@ -169,6 +169,16 @@ export function networkError(operationId: string, cause: unknown): NetworkSdkErr
 }
 
 /**
+ * Build a NetworkSdkError for a response body that could not be parsed (for example a 2xx body
+ * that is not valid JSON). The parser's own error quotes the body text, so it is never attached.
+ */
+export function parseError(operationId: string): NetworkSdkError {
+  const err = new Error(`${operationId}: the response body could not be parsed`) as NetworkSdkError;
+  err.name = 'NetworkSdkError';
+  return err;
+}
+
+/**
  * Build a CancelSdkError for an aborted request, so the platform's AbortError (and its
  * `cause` / `reason`) is never passed to the caller.
  */

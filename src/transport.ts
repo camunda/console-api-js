@@ -231,8 +231,13 @@ function sanitizeBody(response: Response, operationId: string): Response {
         );
       }
     },
-    cancel(reason) {
-      return reader.cancel(reason);
+    async cancel(reason) {
+      // Cancelling an errored stream rejects with its raw reason: never let it surface.
+      try {
+        await reader.cancel(reason);
+      } catch {
+        // ignored: the body is discarded either way
+      }
     },
   });
   const wrapped = new Response(body, {

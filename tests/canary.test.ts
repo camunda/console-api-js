@@ -232,6 +232,51 @@ describe('credential canary', () => {
     }
   }
 
+  // A 2xx body that is not valid JSON: JSON.parse's SyntaxError quotes the body text, so it
+  // must be mapped to a sanitized error on the facade and on low-level calls.
+  const badJson = () =>
+    new Response(`{"t":"${ACCESS_TOKEN}","s":"${CLIENT_SECRET}"`, {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  it('malformed 2xx JSON via the facade: no sentinel leaks', async () => {
+    const { c, events } = client(makeFetch(tokenOk, badJson));
+    const err = await failure(c.getClusters());
+    expect((err as Error).name).toBe('NetworkSdkError');
+    expect((err as Error).message).toContain('could not be parsed');
+    assertClean('malformed json', err, events, c);
+  });
+  for (const throwOnError of [false, true]) {
+    it(`malformed 2xx JSON, low-level, throwOnError=${throwOnError}: no sentinel leaks`, async () => {
+      const { c, events } = client(makeFetch(tokenOk, badJson));
+      let err: unknown;
+      try {
+        const r = (await c.client.get({ url: '/clusters', throwOnError })) as { error?: unknown };
+        err = r.error;
+      } catch (e) {
+        err = e;
+      }
+      expect((err as Error).name).toBe('NetworkSdkError');
+      assertClean('malformed json low-level', err, events, c);
+    });
+  }
+
+  it('cancelling an errored low-level stream body never rejects with the raw reason', async () => {
+    const api = () => streamReject(200, () => new Error(`${ACCESS_TOKEN} ${CLIENT_SECRET}`));
+    const { c } = client(makeFetch(tokenOk, api));
+    const r = (await c.client.get({ url: '/clusters', parseAs: 'stream' })) as {
+      data: ReadableStream<Uint8Array>;
+    };
+    const reader = r.data.getReader();
+    await reader.read().catch(() => {});
+    const err = await reader.cancel('x').then(
+      () => undefined,
+      (e: unknown) => e
+    );
+    if (err !== undefined) expect((err as Error).name).toBe('NetworkSdkError');
+    assertClean('stream cancel', err, [], c);
+  });
+
   // A discarded 401 / retryable response whose body stream already errored: cancelling it
   // rejects with the raw reason, which must not escape the auth-refresh or retry path.
   for (const status of [401, 429, 503]) {
