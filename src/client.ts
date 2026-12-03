@@ -6,9 +6,13 @@ import {
   type ValidationMode,
 } from './config';
 import {
+  cancelError,
   httpError,
   isSchemaError,
   isSdkError,
+  networkError,
+  parseError,
+  safeUrl,
   toValidationIssues,
   validationError,
 } from './errors';
@@ -25,6 +29,7 @@ import {
   resolveRetryPolicy,
   runWithContext,
   type TransportContext,
+  transportContext,
 } from './transport';
 import { buildUserAgent } from './version';
 
@@ -368,6 +373,10 @@ export class ConsoleClient {
       throwOnError: false,
       fetch: this.transport as typeof fetch,
     });
+    // The generated client parses JSON itself; a malformed body makes JSON.parse throw a
+    // SyntaxError that quotes the body text. Map any raw (non-SDK, non-schema) Error to a
+    // sanitized one here, so low-level `client.client.*` calls are covered as well as the facade.
+    this.client.interceptors.error.use((error) => sanitizeRawError(error));
     this.logger.debug('config.hydrated', { config: redactedConfig(this.config) });
   }
 
@@ -532,15 +541,18 @@ export class ConsoleClient {
       });
     }
     // An SDK error thrown by a wrapped validator (fanatical) or by the transport (network
-    // failure) surfaces in `error`; pass it through rather than wrapping it as an HTTP error.
-    // Only a real Error instance with no response or a 2xx response qualifies: a parsed non-2xx
-    // body shaped like an SdkError must still go through the sanitized httpError wrapper.
-    if (
-      result.error instanceof Error &&
-      isSdkError(result.error) &&
-      (!result.response || result.response.ok)
-    ) {
+    // failure, or a sanitized body-read failure on any status) surfaces in `error`; pass it
+    // through rather than wrapping it as an HTTP error. Only a real Error instance qualifies: a
+    // parsed body (JSON or text) is never an Error, so an SdkError-shaped body still goes through
+    // the httpError wrapper.
+    if (result.error instanceof Error && isSdkError(result.error)) {
       throw result.error;
+    }
+    // Any other Error instance is a failure reading the response body (the stream errored or
+    // was aborted after the headers arrived): a parsed body is never an Error. Map it to a
+    // sanitized SDK error so the raw error (message, cause) never reaches HttpSdkError.body.
+    if (result.error instanceof Error && !isSdkError(result.error)) {
+      throw sanitizeRawError(result.error, operationId);
     }
     if (result.error !== undefined || (result.response && !result.response.ok)) {
       const status = result.response?.status ?? 0;
@@ -921,31 +933,42 @@ export function createConsoleClient(options: ConsoleClientOptions = {}): Console
 }
 
 /**
- * Resolve config without throwing, for logger construction. The real `resolveConfig` call in
- * the constructor re-checks and throws `CamundaConfigurationError` on any problem.
+ * Resolve the log level without throwing, for logger construction. Only `logLevel` is kept, so
+ * no second copy of the credentials outlives this call. The real `resolveConfig` call in the
+ * constructor re-checks and throws `CamundaConfigurationError` on any problem.
  */
 function resolveConfigLenient(
   config: ConsoleConfig | undefined,
   env: Record<string, string | undefined> | undefined
 ): { logLevel: ResolvedConfig['logLevel'] } {
   try {
-    return resolveConfig(config, env, () => {});
+    return { logLevel: resolveConfig(config, env, () => {}).logLevel };
   } catch {
     return { logLevel: 'error' };
   }
 }
 
-/** The effective config for logging, with secrets masked. */
+/** The effective config for logging, with credentials replaced by a fixed `[REDACTED]`. */
 function redactedConfig(config: ResolvedConfig): Record<string, unknown> {
   return {
     ...config,
-    clientId: mask(config.clientId),
-    clientSecret: mask(config.clientSecret),
+    clientId: '[REDACTED]',
+    clientSecret: '[REDACTED]',
+    oauthUrl: safeUrl(config.oauthUrl),
+    baseUrl: safeUrl(config.baseUrl),
     customRootCert: config.customRootCert ? '[present]' : undefined,
   };
 }
 
-function mask(value: string): string {
-  if (value.length <= 4) return '*'.repeat(value.length);
-  return `${'*'.repeat(value.length - 4)}${value.slice(-4)}`;
+/**
+ * Map a raw Error from the generated client (a body parse failure, an aborted or failed body
+ * read) to a sanitized SDK error. SDK errors, schema errors and parsed bodies (never an Error)
+ * pass through unchanged. The raw error is never attached or interpolated.
+ */
+function sanitizeRawError(error: unknown, operationId?: string): unknown {
+  if (!(error instanceof Error) || isSdkError(error) || isSchemaError(error)) return error;
+  const id = operationId ?? transportContext.getStore()?.operationId ?? 'unknown';
+  if (error.name === 'AbortError') return cancelError(id);
+  if (error.name === 'SyntaxError') return parseError(id);
+  return networkError(id, error);
 }

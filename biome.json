@@ -66,5 +66,5 @@
       }
     }
   },
-  "plugins": []
+  "plugins": ["./lint/no-secret-reveal.grit"]
 }

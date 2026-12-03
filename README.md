@@ -23,7 +23,7 @@ Create API client credentials in Console (Organization → Administration API), 
 
 <!-- snippet-source: examples/readme.ts | regions: Import+Usage -->
 ```ts
-import { createConsoleClient, isSdkError } from '@camunda8/console-api';
+import { createConsoleClient, isSdkError, Secret } from '@camunda8/console-api';
 
 // Reads CAMUNDA_CONSOLE_CLIENT_ID and CAMUNDA_CONSOLE_CLIENT_SECRET from the environment.
 const consoleApi = createConsoleClient();
@@ -75,6 +75,20 @@ All configuration lives under `config`, keyed by environment variable name. Non-
 | `CAMUNDA_CUSTOM_USER_AGENT_STRING`     | none                                         |
 | `CAMUNDA_CUSTOM_ROOT_CERT_PATH`        | none                                         |
 | `CAMUNDA_CUSTOM_ROOT_CERT_STRING`      | none                                         |
+
+### Credentials
+
+`CAMUNDA_CONSOLE_CLIENT_ID` and `CAMUNDA_CONSOLE_CLIENT_SECRET` accept a string or a `Secret`. Either way the client wraps them in a `Secret` as soon as it reads them: `util.inspect`, `console.log`, `JSON.stringify` and string interpolation print `[REDACTED]`, and the plain value lives in a `#private` field. `consoleClient.config.clientId` and `consoleClient.config.clientSecret` are `Secret`s, so `console.log(consoleClient)` does not print your credentials. The cached access token is held the same way.
+
+<!-- snippet-source: examples/readme.ts | regions: SecretConfig -->
+```ts
+const consoleApi = createConsoleClient({
+  config: {
+    CAMUNDA_CONSOLE_CLIENT_ID: '...',
+    CAMUNDA_CONSOLE_CLIENT_SECRET: new Secret(loadSecretFromVault()),
+  },
+});
+```
 
 `CAMUNDA_CONSOLE_OAUTH_URL` falls back to `CAMUNDA_OAUTH_URL` when unset, for compatibility with `@camunda8/sdk`.
 
@@ -163,8 +177,9 @@ try {
 
 - `HttpSdkError`: a non-2xx response. Carries `status` and `operationId`; when the server returns RFC 9457 Problem Details, `type`, `title`, `detail` and `instance` are passed through. Because Console returns non-RFC error bodies, the parsed response body is also available on `body`. The `message` never contains the body.
 - `ValidationSdkError`: a request or response payload that does not match the spec. Carries `side` (`'request' | 'response'`), `operationId` and `issues` (code, path and message — never values).
-- `AuthSdkError`: the OAuth token request failed. Carries `status` when there was one; the token endpoint's response body is never included.
-- `NetworkSdkError`: the request never reached an HTTP response.
+- `AuthSdkError`: the OAuth token request failed. Carries `status` when there was one. It is built only from a fixed message, the token endpoint URL without userinfo or query string, and the status: the token endpoint's response body and the underlying network error are never included, and no `cause` is attached.
+- `NetworkSdkError`: the request never reached an HTTP response. The underlying fetch error is not attached (no `cause`); only an allow-listed error `code` such as `ECONNREFUSED` or `TimeoutError` is kept.
+- `CancelSdkError`: the request was aborted. The platform's `AbortError` is not passed through.
 - Bad configuration (missing credentials, an invalid value) throws `CamundaConfigurationError`, which aggregates every problem found.
 
 ## Migrating from `@camunda8/sdk`

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { TokenProvider } from './auth';
-import { networkError } from './errors';
+import { cancelError, networkError } from './errors';
 import type { Logger } from './logger';
 
 /**
@@ -160,7 +160,7 @@ export function createConsoleFetch(options: TransportOptions): OperationFetch {
           await sleep(delay);
           continue;
         }
-        if ((error as { name?: unknown })?.name === 'AbortError') throw error;
+        if ((error as { name?: unknown })?.name === 'AbortError') throw cancelError(operationId);
         logger?.debug('http.network.failed', { operationId, attempt: attempt + 1, maxAttempts });
         throw networkError(operationId, error);
       }
@@ -168,7 +168,7 @@ export function createConsoleFetch(options: TransportOptions): OperationFetch {
       if (response.status === 401 && !refreshedAfter401) {
         refreshedAfter401 = true;
         tokens.invalidate();
-        await response.body?.cancel();
+        await discardBody(response);
         continue;
       }
 
@@ -186,13 +186,80 @@ export function createConsoleFetch(options: TransportOptions): OperationFetch {
           delayMs: delay,
           reason: `http-${response.status}`,
         });
-        await response.body?.cancel();
+        await discardBody(response);
         await sleep(delay);
         continue;
       }
-      return response;
+      return sanitizeBody(response, operationId);
     }
   };
+}
+
+/**
+ * Discard a response body we will not read (401 refresh, retry). Cancelling an already-errored
+ * stream rejects with its raw reason, which can carry credentials: swallow it, never surface it.
+ */
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // ignored: the body is discarded either way
+  }
+}
+
+/**
+ * Re-wrap the response body so a failure while reading it (the stream errors or is aborted
+ * after the headers arrived) rejects with a sanitized CancelSdkError / NetworkSdkError, whatever
+ * the raw reason was (an Error, a string or an object). This is the shared boundary for the
+ * facade and for low-level `client.client.*` calls, so the raw reason can never reach a caller,
+ * a log or `HttpSdkError.body`.
+ */
+function sanitizeBody(response: Response, operationId: string): Response {
+  if (!response.body) return response;
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        controller.error(
+          (error as { name?: unknown })?.name === 'AbortError'
+            ? cancelError(operationId)
+            : networkError(operationId, error)
+        );
+      }
+    },
+    async cancel(reason) {
+      // Cancelling an errored stream rejects with its raw reason: never let it surface.
+      try {
+        await reader.cancel(reason);
+      } catch {
+        // ignored: the body is discarded either way
+      }
+    },
+  });
+  const wrapped = new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+  return withMetadata(wrapped, response.url, response.redirected);
+}
+
+/**
+ * `new Response()` resets `url` and `redirected`; restore them from the original response, and
+ * keep them on every `clone()` too (callers such as the generated client clone before reading).
+ */
+function withMetadata(response: Response, url: string, redirected: boolean): Response {
+  const clone = response.clone.bind(response);
+  Object.defineProperties(response, {
+    url: { value: url },
+    redirected: { value: redirected },
+    clone: { value: () => withMetadata(clone(), url, redirected) },
+  });
+  return response;
 }
 
 /** Resolve the effective per-call policy: `false` disables retry, a partial policy merges. */

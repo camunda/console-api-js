@@ -9,6 +9,7 @@ import {
   type ValidationMode,
 } from './configSchema';
 import type { LogLevel } from './logger';
+import { Secret } from './secret';
 
 export { type ConsoleConfig, type EnvVarKey, SCHEMA } from './configSchema';
 export type { Logger, LogLevel } from './logger';
@@ -30,8 +31,10 @@ export class CamundaConfigurationError extends Error {
 
 /** The resolved client configuration, camelCased for internal use. */
 export interface ResolvedConfig {
-  clientId: string;
-  clientSecret: string;
+  /** OAuth client id, wrapped so it prints as `[REDACTED]`. */
+  clientId: Secret;
+  /** OAuth client secret, wrapped so it prints as `[REDACTED]`. */
+  clientSecret: Secret;
   baseUrl: string;
   oauthUrl: string;
   audience: string;
@@ -116,6 +119,8 @@ function readRaw(
   env: Record<string, string | undefined>
 ): string | undefined {
   const explicit = config[key];
+  // An explicit Secret is handled by the caller (`secret()` in resolveConfig), never stringified.
+  if (explicit instanceof Secret) return undefined;
   if (explicit !== undefined) return String(explicit);
   const fromEnv = env[key];
   if (fromEnv !== undefined && fromEnv !== '') return fromEnv;
@@ -193,6 +198,11 @@ export function resolveConfig(
   const errors: string[] = [];
 
   const str = (key: EnvVarKey): string | undefined => readRaw(key, config, env);
+  // Credentials are wrapped as soon as they are read. An explicit Secret is kept as-is.
+  const secret = (key: EnvVarKey): Secret => {
+    const explicit = config[key];
+    return explicit instanceof Secret ? explicit : new Secret(str(key) ?? '');
+  };
   const int = (key: EnvVarKey): number | undefined => {
     if (config[key] !== undefined) {
       const v = config[key] as unknown;
@@ -233,8 +243,8 @@ export function resolveConfig(
   const validation = parseValidation(validationRaw, errors);
 
   const resolved: ResolvedConfig = {
-    clientId: str('CAMUNDA_CONSOLE_CLIENT_ID') ?? '',
-    clientSecret: str('CAMUNDA_CONSOLE_CLIENT_SECRET') ?? '',
+    clientId: secret('CAMUNDA_CONSOLE_CLIENT_ID'),
+    clientSecret: secret('CAMUNDA_CONSOLE_CLIENT_SECRET'),
     baseUrl: str('CAMUNDA_CONSOLE_BASE_URL') ?? SCHEMA.CAMUNDA_CONSOLE_BASE_URL.default,
     oauthUrl: str('CAMUNDA_CONSOLE_OAUTH_URL') ?? SCHEMA.CAMUNDA_CONSOLE_OAUTH_URL.default,
     audience:
@@ -251,10 +261,10 @@ export function resolveConfig(
     ...resolveCustomRootCert(config, env, errors, warn),
   };
 
-  if (!resolved.clientId) {
+  if (resolved.clientId.isEmpty()) {
     errors.push('Missing required configuration: CAMUNDA_CONSOLE_CLIENT_ID');
   }
-  if (!resolved.clientSecret) {
+  if (resolved.clientSecret.isEmpty()) {
     errors.push('Missing required configuration: CAMUNDA_CONSOLE_CLIENT_SECRET');
   }
   if (errors.length) throw new CamundaConfigurationError(errors);

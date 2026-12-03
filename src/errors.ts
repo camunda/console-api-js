@@ -38,11 +38,15 @@ export interface ValidationSdkError extends Error {
 
 export interface AuthSdkError extends Error {
   status?: number;
+  /** Never set: the underlying error is not attached (it can carry credentials). */
   cause?: unknown;
   name: 'AuthSdkError';
 }
 
 export interface NetworkSdkError extends Error {
+  /** Allow-listed error code of the underlying failure, e.g. `ECONNREFUSED` or `TimeoutError`. */
+  code?: string;
+  /** Never set: the underlying error is not attached (it can carry request details). */
   cause?: unknown;
   name: 'NetworkSdkError';
 }
@@ -97,7 +101,7 @@ export function httpError(params: {
   const detail = typeof pd?.detail === 'string' ? pd.detail : undefined;
   const err = new Error(
     // `title` is server-controlled response content: it stays on `err.title`, never the message.
-    `${method ?? 'Request'} ${url ?? ''} failed with HTTP ${status} (${operationId})`
+    `${method ?? 'Request'} ${safeUrl(url)} failed with HTTP ${status} (${operationId})`
   ) as HttpSdkError;
   err.name = 'HttpSdkError';
   err.status = status;
@@ -150,25 +154,99 @@ export function validationError(params: {
 
 /**
  * Build a NetworkSdkError for a request that failed without a response after retries were
- * exhausted (or not allowed). The underlying error is kept as `cause`; its message is not
- * interpolated.
+ * exhausted (or not allowed). The underlying error is NOT attached and its message is not
+ * interpolated: fetch errors can carry request details. Only an allow-listed error code
+ * (for example `ECONNREFUSED`, or `TimeoutError`) is kept, as `code`.
  */
 export function networkError(operationId: string, cause: unknown): NetworkSdkError {
-  const err = new Error(`${operationId}: network request failed`) as NetworkSdkError;
+  const code = errorCode(cause);
+  const err = new Error(
+    `${operationId}: network request failed${code ? ` (${code})` : ''}`
+  ) as NetworkSdkError;
   err.name = 'NetworkSdkError';
-  err.cause = cause;
+  if (code) err.code = code;
   return err;
 }
 
 /**
- * Build an AuthSdkError. `status` is allowed; the token endpoint's response body is not,
- * because it can echo back client input.
+ * Build a NetworkSdkError for a response body that could not be parsed (for example a 2xx body
+ * that is not valid JSON). The parser's own error quotes the body text, so it is never attached.
  */
-export function authError(message: string, params: { status?: number; cause?: unknown } = {}) {
+export function parseError(operationId: string): NetworkSdkError {
+  const err = new Error(`${operationId}: the response body could not be parsed`) as NetworkSdkError;
+  err.name = 'NetworkSdkError';
+  return err;
+}
+
+/**
+ * Build a CancelSdkError for an aborted request, so the platform's AbortError (and its
+ * `cause` / `reason`) is never passed to the caller.
+ */
+export function cancelError(operationId: string): CancelSdkError {
+  const err = new Error(`${operationId}: the request was aborted`) as CancelSdkError;
+  err.name = 'CancelSdkError';
+  err.operationId = operationId;
+  return err;
+}
+
+/** The finite set of transport error codes surfaced as `code`; anything else is dropped. */
+const SAFE_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'EPIPE',
+  'EPROTO',
+  'CERT_HAS_EXPIRED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CLOSED',
+  'UND_ERR_DESTROYED',
+  'UND_ERR_ABORTED',
+]);
+
+/** An allow-listed error code (`ECONNRESET`, `UND_ERR_CONNECT_TIMEOUT`, `TimeoutError`...). */
+function errorCode(e: unknown): string | undefined {
+  for (let cur = e, depth = 0; cur && typeof cur === 'object' && depth < 3; depth++) {
+    const code = (cur as { code?: unknown }).code;
+    if (typeof code === 'string' && SAFE_CODES.has(code)) return code;
+    cur = (cur as { cause?: unknown }).cause;
+  }
+  const name = (e as { name?: unknown } | undefined)?.name;
+  return name === 'TimeoutError' ? name : undefined;
+}
+
+/** A URL for messages: no userinfo, query or fragment. Unparseable input becomes a placeholder. */
+export function safeUrl(url: string | undefined): string {
+  if (!url) return '';
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname}`;
+  } catch {
+    return '[invalid URL]';
+  }
+}
+
+/**
+ * Build an AuthSdkError from allow-listed fields only: a message the caller composes from
+ * fixed text and {@link safeUrl}, and the status. No `cause` is attached: the token endpoint's
+ * response body can echo back client input, and network errors can carry request details.
+ */
+export function authError(message: string, params: { status?: number } = {}) {
   const err = new Error(message) as AuthSdkError;
   err.name = 'AuthSdkError';
   if (params.status !== undefined) err.status = params.status;
-  if (params.cause !== undefined) err.cause = params.cause;
   return err;
 }
 
