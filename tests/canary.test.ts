@@ -232,6 +232,23 @@ describe('credential canary', () => {
     }
   }
 
+  // A discarded 401 / retryable response whose body stream already errored: cancelling it
+  // rejects with the raw reason, which must not escape the auth-refresh or retry path.
+  for (const status of [401, 429, 503]) {
+    it(`discarded ${status} with an errored body: retry proceeds, no sentinel leaks`, async () => {
+      let n = 0;
+      const api: Handler = (url, body) =>
+        n++ === 0
+          ? streamReject(status, () => new Error(`${ACCESS_TOKEN} ${CLIENT_SECRET}`))
+          : echo(500)(url, body);
+      const { c, events } = client(makeFetch(tokenOk, api));
+      const err = await failure(c.getClusters());
+      expect((err as Error).name).toBe('HttpSdkError');
+      expect(n).toBeGreaterThan(1);
+      assertClean(`discarded ${status}`, err, events, c);
+    });
+  }
+
   it('a parsed non-2xx API body is still surfaced as HttpSdkError.body', async () => {
     const { c } = client(makeFetch(tokenOk, () => Response.json({ e: 1 }, { status: 500 })));
     const err = (await failure(c.getClusters())) as { name: string; body: unknown };

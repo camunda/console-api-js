@@ -168,7 +168,7 @@ export function createConsoleFetch(options: TransportOptions): OperationFetch {
       if (response.status === 401 && !refreshedAfter401) {
         refreshedAfter401 = true;
         tokens.invalidate();
-        await response.body?.cancel();
+        await discardBody(response);
         continue;
       }
 
@@ -186,13 +186,25 @@ export function createConsoleFetch(options: TransportOptions): OperationFetch {
           delayMs: delay,
           reason: `http-${response.status}`,
         });
-        await response.body?.cancel();
+        await discardBody(response);
         await sleep(delay);
         continue;
       }
       return sanitizeBody(response, operationId);
     }
   };
+}
+
+/**
+ * Discard a response body we will not read (401 refresh, retry). Cancelling an already-errored
+ * stream rejects with its raw reason, which can carry credentials: swallow it, never surface it.
+ */
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // ignored: the body is discarded either way
+  }
 }
 
 /**
