@@ -179,13 +179,38 @@ export function cancelError(operationId: string): CancelSdkError {
   return err;
 }
 
-const SAFE_CODE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+/** The finite set of transport error codes surfaced as `code`; anything else is dropped. */
+const SAFE_CODES: ReadonlySet<string> = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENETDOWN',
+  'EPIPE',
+  'EPROTO',
+  'CERT_HAS_EXPIRED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CLOSED',
+  'UND_ERR_DESTROYED',
+  'UND_ERR_ABORTED',
+]);
 
 /** An allow-listed error code (`ECONNRESET`, `UND_ERR_CONNECT_TIMEOUT`, `TimeoutError`...). */
 function errorCode(e: unknown): string | undefined {
   for (let cur = e, depth = 0; cur && typeof cur === 'object' && depth < 3; depth++) {
     const code = (cur as { code?: unknown }).code;
-    if (typeof code === 'string' && SAFE_CODE.test(code)) return code;
+    if (typeof code === 'string' && SAFE_CODES.has(code)) return code;
     cur = (cur as { cause?: unknown }).cause;
   }
   const name = (e as { name?: unknown } | undefined)?.name;

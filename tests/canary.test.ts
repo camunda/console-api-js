@@ -36,6 +36,14 @@ const netFail = () => {
     cause: new Error(`socket ${CLIENT_SECRET}`),
   });
 };
+// A credential-shaped `code` (on the error and in its cause chain) must not pass as a code.
+const codeFail = () => {
+  const e = new TypeError('fetch failed', {
+    cause: Object.assign(new Error('x'), { code: 'CANARY_TOKEN_3b8f0c52' }),
+  });
+  (e as { code?: string }).code = 'CANARY_SECRET_9d4e7a13';
+  throw e;
+};
 const timeout = () => {
   const e = new DOMException(`The operation timed out ${ACCESS_TOKEN}`, 'TimeoutError');
   (e as { cause?: unknown }).cause = new Error(CLIENT_SECRET);
@@ -81,7 +89,7 @@ function assertClean(label: string, ...things: unknown[]) {
   for (const s of SENTINELS) {
     expect(text.includes(s), `${label}: sentinel ${s} leaked`).toBe(false);
   }
-  expect(text.includes('CANARY-'), `${label}: a sentinel fragment leaked`).toBe(false);
+  expect(/CANARY[-_]/.test(text), `${label}: a sentinel fragment leaked`).toBe(false);
 }
 
 function client(fetchImpl: typeof fetch) {
@@ -131,7 +139,15 @@ const cases: Array<[string, Handler, Handler, string]> = [
     echo(200),
     'AuthSdkError',
   ],
+  [
+    'token malformed (not header-safe)',
+    () => Response.json({ access_token: `${ACCESS_TOKEN}\nX-Evil: 1`, expires_in: 3600 }),
+    echo(200),
+    'AuthSdkError',
+  ],
   ['API network error', tokenOk, netFail, 'NetworkSdkError'],
+  ['API network error (credential-shaped code)', tokenOk, codeFail, 'NetworkSdkError'],
+  ['token network error (credential-shaped code)', codeFail, echo(200), 'AuthSdkError'],
   ['API timeout', tokenOk, timeout, 'NetworkSdkError'],
   ['API abort', tokenOk, abort, 'CancelSdkError'],
   ['API 500', tokenOk, echo(500), 'HttpSdkError'],

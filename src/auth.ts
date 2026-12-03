@@ -112,6 +112,11 @@ export class TokenProvider {
     if (typeof json?.access_token !== 'string' || !json.access_token) {
       throw new TokenBoundaryError('the response has no access_token', res.status);
     }
+    // Reject a token that cannot go into an Authorization header: setting it would throw a
+    // platform error that quotes the token, outside this boundary.
+    if (!HEADER_SAFE_TOKEN.test(json.access_token)) {
+      throw new TokenBoundaryError('the access_token is not header-safe', res.status);
+    }
     const expiresInSec = typeof json.expires_in === 'number' ? json.expires_in : 0;
     const token = new Secret(json.access_token);
     this.#token = { value: token, expiresAt: this.#now() + expiresInSec * 1000 };
@@ -119,6 +124,9 @@ export class TokenProvider {
     return token.reveal();
   }
 }
+
+/** Visible ASCII only: what a Bearer credential may contain, with no whitespace or controls. */
+const HEADER_SAFE_TOKEN = /^[\x21-\x7E]+$/;
 
 /** An internal, allow-listed failure inside the token boundary. Never leaves this module. */
 class TokenBoundaryError {
