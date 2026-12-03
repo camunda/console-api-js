@@ -1,0 +1,179 @@
+import { inspect } from 'node:util';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConsoleClient, TokenProvider } from '../src';
+import { fakeLogger } from './helpers';
+
+/**
+ * Credential canary: the client id, client secret and access token are unique sentinels. Every
+ * failure path below must leave them out of logs, console, stdout/stderr, the thrown error
+ * (inspected deeply, `cause` chain included) and `util.inspect(client)`.
+ */
+const CLIENT_ID = 'CANARY-ID-6f1c2b9e';
+const CLIENT_SECRET = 'CANARY-SECRET-9d4e7a13';
+const ACCESS_TOKEN = 'CANARY-TOKEN-3b8f0c52';
+const SENTINELS = [CLIENT_ID, CLIENT_SECRET, ACCESS_TOKEN];
+// The OAuth URL carries userinfo and a query string, which must be stripped from messages.
+const OAUTH = 'https://user:CANARY-SECRET-9d4e7a13@login.test/oauth/token?k=CANARY-TOKEN-3b8f0c52';
+const OAUTH_CLEAN = 'https://login.test/oauth/token';
+
+type Handler = (url: string, body: string) => Response | Promise<Response>;
+
+function makeFetch(token: Handler, api: Handler): typeof fetch {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const body = await req.text();
+    const url = new URL(req.url);
+    return url.host === 'login.test' ? token(req.url, body) : api(req.url, body);
+  }) as typeof fetch;
+}
+
+const tokenOk = () => Response.json({ access_token: ACCESS_TOKEN, expires_in: 3600 });
+const echo = (status: number) => (url: string, body: string) =>
+  new Response(JSON.stringify({ error: 'bad', echo: body, url }), { status });
+const netFail = () => {
+  throw new TypeError(`fetch failed: ${CLIENT_SECRET} ${ACCESS_TOKEN} ${CLIENT_ID}`, {
+    cause: new Error(`socket ${CLIENT_SECRET}`),
+  });
+};
+const timeout = () => {
+  const e = new DOMException(`The operation timed out ${ACCESS_TOKEN}`, 'TimeoutError');
+  (e as { cause?: unknown }).cause = new Error(CLIENT_SECRET);
+  throw e;
+};
+const abort = () => {
+  const e = new DOMException(`This operation was aborted ${ACCESS_TOKEN}`, 'AbortError');
+  (e as { cause?: unknown }).cause = new Error(CLIENT_SECRET);
+  throw e;
+};
+
+let output: string[];
+beforeEach(() => {
+  output = [];
+  const capture = (...args: unknown[]) => {
+    output.push(args.map((a) => inspect(a, { depth: Infinity, showHidden: true })).join(' '));
+  };
+  for (const m of ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const) {
+    vi.spyOn(console, m).mockImplementation(capture);
+  }
+  for (const stream of [process.stdout, process.stderr]) {
+    vi.spyOn(stream, 'write').mockImplementation(((chunk: unknown) => {
+      output.push(String(chunk));
+      return true;
+    }) as typeof stream.write);
+  }
+});
+afterEach(() => vi.restoreAllMocks());
+
+function assertClean(label: string, ...things: unknown[]) {
+  const text = [
+    ...output,
+    ...things.map((t) => inspect(t, { depth: Infinity, showHidden: true })),
+    ...things.map((t) => {
+      try {
+        return JSON.stringify(t) ?? '';
+      } catch {
+        return '';
+      }
+    }),
+    ...things.map((t) => String(t)),
+  ].join('\n');
+  for (const s of SENTINELS) {
+    expect(text.includes(s), `${label}: sentinel ${s} leaked`).toBe(false);
+  }
+  expect(text.includes('CANARY-'), `${label}: a sentinel fragment leaked`).toBe(false);
+}
+
+function client(fetchImpl: typeof fetch) {
+  const { logger, events } = fakeLogger();
+  const c = new ConsoleClient({
+    fetch: fetchImpl,
+    logger,
+    config: {
+      CAMUNDA_CONSOLE_CLIENT_ID: CLIENT_ID,
+      CAMUNDA_CONSOLE_CLIENT_SECRET: CLIENT_SECRET,
+      CAMUNDA_CONSOLE_BASE_URL: 'https://console.test',
+      CAMUNDA_CONSOLE_OAUTH_URL: OAUTH,
+      CAMUNDA_SDK_LOG_LEVEL: 'silly',
+      CAMUNDA_SDK_HTTP_RETRY_MAX_ATTEMPTS: 2,
+    },
+    sleep: async () => {},
+  });
+  return { c, events };
+}
+
+async function failure(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p;
+  } catch (e) {
+    return e;
+  }
+  throw new Error('expected a failure');
+}
+
+const cases: Array<[string, Handler, Handler, string]> = [
+  ['token 401', echo(401), echo(200), 'AuthSdkError'],
+  ['token 400', echo(400), echo(200), 'AuthSdkError'],
+  ['token 403', echo(403), echo(200), 'AuthSdkError'],
+  ['token 500', echo(500), echo(200), 'AuthSdkError'],
+  ['token 503', echo(503), echo(200), 'AuthSdkError'],
+  ['token network error', netFail, echo(200), 'AuthSdkError'],
+  ['token timeout', timeout, echo(200), 'AuthSdkError'],
+  [
+    'token malformed (non-JSON)',
+    () => new Response(`not json ${ACCESS_TOKEN}`, { status: 200 }),
+    echo(200),
+    'AuthSdkError',
+  ],
+  [
+    'token malformed (no access_token)',
+    () => Response.json({ token: ACCESS_TOKEN, secret: CLIENT_SECRET }),
+    echo(200),
+    'AuthSdkError',
+  ],
+  ['API network error', tokenOk, netFail, 'NetworkSdkError'],
+  ['API timeout', tokenOk, timeout, 'NetworkSdkError'],
+  ['API abort', tokenOk, abort, 'AbortError'],
+  ['API 500', tokenOk, echo(500), 'HttpSdkError'],
+];
+
+describe('credential canary', () => {
+  for (const [label, token, api, name] of cases) {
+    it(`${label}: no sentinel leaks`, async () => {
+      const { c, events } = client(makeFetch(token, api));
+      const err = await failure(c.getClusters());
+      expect((err as Error).name).toBe(name);
+      if (name === 'AuthSdkError') {
+        expect((err as Error).message).toContain(OAUTH_CLEAN);
+      }
+      // HttpSdkError.body is the documented exception: the API body is returned as-is. The
+      // echo handler never returns a sentinel for API calls unless the request carried one.
+      assertClean(label, err, events, c);
+    });
+  }
+
+  it('API 401 followed by a failed token refresh: no sentinel leaks', async () => {
+    let tokenCalls = 0;
+    const { c, events } = client(
+      makeFetch(
+        (...a) => (tokenCalls++ === 0 ? tokenOk() : echo(401)(...a)),
+        () => new Response(null, { status: 401 })
+      )
+    );
+    const err = await failure(c.getClusters());
+    expect((err as Error).name).toBe('AuthSdkError');
+    assertClean('401 refresh', err, events, c);
+  });
+
+  it('a hydrated client and its token provider do not reveal credentials', async () => {
+    const { c, events } = client(makeFetch(tokenOk, () => Response.json([])));
+    await c.getClusters();
+    assertClean('client', c, events, c.config, (c as unknown as { tokens: unknown }).tokens);
+    const p = new TokenProvider({
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+      oauthUrl: OAUTH,
+      audience: 'a',
+    });
+    assertClean('provider', p);
+  });
+});
