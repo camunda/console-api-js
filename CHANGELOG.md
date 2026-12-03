@@ -1,3 +1,10 @@
+# [0.4.0](https://github.com/camunda/console-api-js/compare/v0.3.0...v0.4.0) (2026-12-03)
+
+
+### Features
+
+* make credential leaks to logs structurally unreachable ([#31](https://github.com/camunda/console-api-js/issues/31)) ([f51e9a7](https://github.com/camunda/console-api-js/commit/f51e9a7330e615b2390470e84141aef73a78d91f)), closes [#30](https://github.com/camunda/console-api-js/issues/30) [#private](https://github.com/camunda/console-api-js/issues/private)
+
 # [0.3.0](https://github.com/camunda/console-api-js/compare/v0.2.0...v0.3.0) (2026-11-20)
 
 
