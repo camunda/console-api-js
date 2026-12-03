@@ -920,7 +920,7 @@
       },
       "ExternalIdpPatchBody": {
         "additionalProperties": false,
-        "description": "Each field given replaces the stored one. An array replaces the whole\narray.",
+        "description": "Each field given replaces the stored one. An array replaces the whole\narray. No text field may contain `${` or `$(`: the API answers 400.",
         "properties": {
           "additionalJwkSetUris": {
             "items": {
@@ -973,6 +973,7 @@
       },
       "ExternalIdpPutBody": {
         "additionalProperties": false,
+        "description": "No text field may contain `${` or `$(`: the API answers 400.",
         "properties": {
           "additionalJwkSetUris": {
             "description": "More https JWKS endpoints of the provider. At most 10.",
@@ -3624,7 +3625,7 @@
             "description": "Cluster not found"
           },
           "409": {
-            "description": "Secure Connectivity not activated"
+            "description": "An activation or deactivation runs for this cluster"
           }
         },
         "security": [
@@ -3779,7 +3780,7 @@
             "description": ""
           },
           "409": {
-            "description": "the upgrade gate blocks the upgrade. The body names the reason and the next step."
+            "description": "the upgrade gate blocks the upgrade, or the cluster is suspended and the organization can resume it only on a newer version. The body names the reason and the next step."
           },
           "412": {
             "description": "cluster is not ready for upgrade"

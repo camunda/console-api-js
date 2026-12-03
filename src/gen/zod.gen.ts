@@ -363,7 +363,7 @@ export const zExternalIdpCredentialInput = z.object({
 
 /**
  * Each field given replaces the stored one. An array replaces the whole
- * array.
+ * array. No text field may contain `${` or `$(`: the API answers 400.
  */
 export const zExternalIdpPatchBody = z.object({
     additionalJwkSetUris: z.array(z.string()).optional(),
@@ -378,9 +378,12 @@ export const zExternalIdpPatchBody = z.object({
     scopes: z.array(z.string()).optional(),
     usernameClaim: z.string().optional()
 }).register(z.globalRegistry, {
-    description: 'Each field given replaces the stored one. An array replaces the whole\narray.'
+    description: 'Each field given replaces the stored one. An array replaces the whole\narray. No text field may contain `${` or `$(`: the API answers 400.'
 });
 
+/**
+ * No text field may contain `${` or `$(`: the API answers 400.
+ */
 export const zExternalIdpPutBody = z.object({
     additionalJwkSetUris: z.array(z.string()).register(z.globalRegistry, {
         description: 'More https JWKS endpoints of the provider. At most 10.'
@@ -402,6 +405,8 @@ export const zExternalIdpPutBody = z.object({
     protocol: z.enum(['oidc']),
     scopes: z.array(z.string()).optional(),
     usernameClaim: z.string().optional()
+}).register(z.globalRegistry, {
+    description: 'No text field may contain `${` or `$(`: the API answers 400.'
 });
 
 export const zFailoverResult = z.object({

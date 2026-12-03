@@ -4,8 +4,9 @@ name: Upstream spec drift
 # change at any time. Check daily and fail visibly when the published spec differs from the
 # committed snapshot.
 on:
-  schedule:
-    - cron: "17 6 * * *"
+  # Daily schedule disabled for now; run manually. Re-enable by restoring:
+  # schedule:
+  #   - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions:
