@@ -1,6 +1,13 @@
 const REDACTED = '[REDACTED]';
 
 /**
+ * Cross-realm brand. A process can load both the ESM and the CJS build of this package (the
+ * dual-package hazard), giving two `Secret` classes. `Symbol.for` is shared across them, so a
+ * Secret made by either copy is recognised by the other's `instanceof` check.
+ */
+const BRAND = Symbol.for('@camunda8/console-api.Secret');
+
+/**
  * A credential that cannot be printed by accident. The value lives in a `#private` field, so
  * `util.inspect`, `console.log`, `JSON.stringify` and string interpolation all show
  * `[REDACTED]`. Only {@link Secret.reveal} returns it; the SDK calls it only to build the token
@@ -8,6 +15,19 @@ const REDACTED = '[REDACTED]';
  */
 export class Secret {
   readonly #value: string;
+
+  static [Symbol.hasInstance](value: unknown): boolean {
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      (value as Record<symbol, unknown>)[BRAND] === true &&
+      typeof (value as { reveal?: unknown }).reveal === 'function'
+    );
+  }
+
+  get [BRAND](): true {
+    return true;
+  }
 
   constructor(value: string) {
     this.#value = value;
