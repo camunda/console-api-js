@@ -378,7 +378,7 @@ export type ExternalIdpCredentialInput = {
 
 /**
  * Each field given replaces the stored one. An array replaces the whole
- * array.
+ * array. No text field may contain `${` or `$(`: the API answers 400.
  */
 export type ExternalIdpPatchBody = {
     additionalJwkSetUris?: Array<string>;
@@ -394,6 +394,9 @@ export type ExternalIdpPatchBody = {
     usernameClaim?: string;
 };
 
+/**
+ * No text field may contain `${` or `$(`: the API answers 400.
+ */
 export type ExternalIdpPutBody = {
     /**
      * More https JWKS endpoints of the provider. At most 10.
@@ -1858,7 +1861,7 @@ export type DeactivateSecureConnectivityErrors = {
      */
     404: unknown;
     /**
-     * Secure Connectivity not activated
+     * An activation or deactivation runs for this cluster
      */
     409: unknown;
 };
@@ -1955,7 +1958,7 @@ export type UpgradeClusterErrors = {
     400: unknown;
     404: unknown;
     /**
-     * the upgrade gate blocks the upgrade. The body names the reason and the next step.
+     * the upgrade gate blocks the upgrade, or the cluster is suspended and the organization can resume it only on a newer version. The body names the reason and the next step.
      */
     409: unknown;
     /**
