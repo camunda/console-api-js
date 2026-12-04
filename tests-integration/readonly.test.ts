@@ -14,8 +14,9 @@ describe('Console API (live, read-only)', () => {
     config: { CAMUNDA_SDK_VALIDATION: 'req:strict,res:strict' },
   });
 
-  // Unskipped temporarily to diagnose https://github.com/camunda/console-api-js/issues/16
-  it('getParameters matches the spec', async () => {
+  // Skipped: GET /clusters/parameters needs the CreateCluster permission, and the integration
+  // client is deliberately read-only (its token carries only Get* permissions). Refs #16
+  it.skip('getParameters matches the spec', async () => {
     const params = await consoleApi.getParameters();
     expect(params).toBeDefined();
   });
