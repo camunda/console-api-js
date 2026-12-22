@@ -53,6 +53,26 @@ function cliNaming(method: string, pathParams: string[]) {
 }
 
 const routing: Record<string, Json> = {};
+/** Inline request/response schemas, lifted under deterministic names so consumers can resolve them. */
+const inlineSchemas: Record<string, Json> = {};
+
+/**
+ * The schema name to reference for an operation's request or success-response schema: the
+ * component name for a `$ref`, otherwise the inline schema lifted under `inlineName`.
+ */
+function schemaRef(schema: Json | undefined, inlineName: string): string | undefined {
+  if (!schema) return undefined;
+  const ref = refName(schema);
+  if (ref) return ref;
+  if (
+    Object.hasOwn(spec.components.schemas, inlineName) ||
+    Object.hasOwn(inlineSchemas, inlineName)
+  ) {
+    throw new Error(`Inline schema name ${inlineName} collides with an existing schema`);
+  }
+  inlineSchemas[inlineName] = schema;
+  return inlineName;
+}
 const metadata: Json[] = [];
 const referenced = new Set<string>();
 
@@ -74,8 +94,8 @@ for (const path of Object.keys(spec.paths).sort()) {
     const success = successCode ? op.responses[successCode] : undefined;
     const requestBodySchema = op.requestBody?.content?.['application/json']?.schema;
     const responseSchema = success?.content?.['application/json']?.schema;
-    const requestBodySchemaRef = refName(requestBodySchema);
-    const successResponseSchemaRef = refName(responseSchema);
+    const requestBodySchemaRef = schemaRef(requestBodySchema, `${op.operationId}RequestBody`);
+    const successResponseSchemaRef = schemaRef(responseSchema, `${op.operationId}Response`);
     collectRefs(requestBodySchema);
     collectRefs(responseSchema);
     for (const p of params) collectRefs(p.schema);
@@ -157,7 +177,9 @@ const routingSorted = Object.fromEntries(
     .map((k) => [k, routing[k]])
 );
 const schemas = Object.fromEntries(
-  [...referenced].sort().map((name) => [name, spec.components.schemas[name]])
+  [...referenced, ...Object.keys(inlineSchemas)]
+    .sort()
+    .map((name) => [name, inlineSchemas[name] ?? spec.components.schemas[name]])
 );
 const operationIds = metadata.map((m) => m.operationId as string).sort();
 
@@ -176,9 +198,14 @@ ${operationIds.map((id) => `  | ${JSON.stringify(id)}`).join('\n')};
 /** Per-operation spec metadata, in path order. */
 export const specOperations = ${JSON.stringify(metadata, null, 2)};
 
-/** Component schemas reachable from any operation (transitive closure of \`$ref\`s). */
+/**
+ * Component schemas reachable from any operation (transitive closure of \`$ref\`s), plus inline
+ * request/success-response schemas lifted as \`<OperationId>RequestBody\` / \`<OperationId>Response\`.
+ */
 export const specSchemas: Record<string, Record<string, unknown>> = ${JSON.stringify(schemas, null, 2)};
 `;
 
 writeFileSync(new URL(`../${OUT_FILE}`, import.meta.url), out);
-console.log(`Wrote ${OUT_FILE}: ${metadata.length} operations, ${referenced.size} schemas.`);
+console.log(
+  `Wrote ${OUT_FILE}: ${metadata.length} operations, ${Object.keys(schemas).length} schemas.`
+);

@@ -17,6 +17,7 @@
 
 import { operationRouting } from './gen/catalogue.gen';
 import { defaultPathSerializer } from './gen/core/utils.gen';
+import { assertSafePathParams } from './pathSafety';
 
 /**
  * HTTP metadata for every SDK operation, keyed by `ConsoleClient` method name. `path` is
@@ -64,6 +65,7 @@ function metaOf(op: string): OperationMeta {
 /**
  * Build the request path of an operation by substituting its path parameters, with the same
  * serialiser the client uses (values are URI-encoded). The result is relative to the base URL.
+ * Throws a `ValidationSdkError` for a value that is empty, `.`/`..`, or an object, as the client does.
  */
 export function buildOperationPath<Op extends OperationId>(
   op: Op,
@@ -78,6 +80,10 @@ export function buildOperationPath<Op extends OperationId>(
     }
     path[name] = typeof value === 'bigint' ? value.toString() : value;
   }
+  // Same guard as ConsoleClient: an empty, dot-segment or object value would be rewritten by URL
+  // resolution into a different resource (e.g. `name: '..'` targets the parent). Throws a
+  // ValidationSdkError (side `request`) that never carries the value.
+  assertSafePathParams(meta.operationId, path);
   return defaultPathSerializer({ path, url: meta.path });
 }
 

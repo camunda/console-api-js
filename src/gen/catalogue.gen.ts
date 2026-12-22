@@ -651,6 +651,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetCsvResponse",
     "successStatus": 200,
     "cli": {
       "resource": "activity-events-csv",
@@ -683,6 +684,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetJsonResponse",
     "successStatus": 200,
     "cli": {
       "resource": "activity-events",
@@ -715,6 +717,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetClustersResponse",
     "successStatus": 200,
     "cli": {
       "resource": "clusters",
@@ -750,6 +753,7 @@ export const specOperations = [
       "application/json"
     ],
     "requestBodySchemaRef": "CreateClusterBody",
+    "successResponseSchemaRef": "CreateClusterResponse",
     "successStatus": 200,
     "cli": {
       "resource": "cluster",
@@ -968,6 +972,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetBackupsResponse",
     "successStatus": 200,
     "cli": {
       "resource": "backups",
@@ -1374,6 +1379,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetClientsResponse",
     "successStatus": 200,
     "cli": {
       "resource": "clients",
@@ -1631,6 +1637,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "ListExternalIdpsResponse",
     "successStatus": 200,
     "cli": {
       "resource": "external-idps",
@@ -2209,6 +2216,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetMonitoringClientsResponse",
     "successStatus": 200,
     "cli": {
       "resource": "monitoring-clients",
@@ -2257,6 +2265,8 @@ export const specOperations = [
     "requestBodyContentTypes": [
       "application/json"
     ],
+    "requestBodySchemaRef": "CreateMonitoringClientRequestBody",
+    "successResponseSchemaRef": "CreateMonitoringClientResponse",
     "successStatus": 200,
     "cli": {
       "resource": "monitoring-client",
@@ -2368,6 +2378,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "RotateMonitoringClientPasswordResponse",
     "successStatus": 200,
     "cli": {
       "resource": "monitoring-client-password",
@@ -2625,6 +2636,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetSecureConnectivityStatusResponse",
     "successStatus": 200,
     "cli": {
       "resource": "secure-connectivity-status",
@@ -2673,6 +2685,7 @@ export const specOperations = [
     "requestBodyContentTypes": [
       "application/json"
     ],
+    "requestBodySchemaRef": "ActivateSecureConnectivityRequestBody",
     "successStatus": 204,
     "cli": {
       "resource": "secure-connectivity",
@@ -2846,6 +2859,7 @@ export const specOperations = [
     "optionalTenantIdsInBody": false,
     "sourceFile": "console-api.json",
     "requestBodyContentTypes": [],
+    "successResponseSchemaRef": "GetMembersResponse",
     "successStatus": 200,
     "cli": {
       "resource": "members",
@@ -2989,8 +3003,32 @@ export const specOperations = [
   }
 ];
 
-/** Component schemas reachable from any operation (transitive closure of `$ref`s). */
+/**
+ * Component schemas reachable from any operation (transitive closure of `$ref`s), plus inline
+ * request/success-response schemas lifted as `<OperationId>RequestBody` / `<OperationId>Response`.
+ */
 export const specSchemas: Record<string, Record<string, unknown>> = {
+  "ActivateSecureConnectivityRequestBody": {
+    "properties": {
+      "allowedPrincipals": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "allowedRegions": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "allowedPrincipals",
+      "allowedRegions"
+    ],
+    "type": "object"
+  },
   "AssignableOrganizationRoleType": {
     "anyOf": [
       {
@@ -3678,6 +3716,46 @@ export const specSchemas: Record<string, Record<string, unknown>> = {
     ],
     "type": "object"
   },
+  "CreateClusterResponse": {
+    "properties": {
+      "clusterId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "clusterId"
+    ],
+    "type": "object"
+  },
+  "CreateMonitoringClientRequestBody": {
+    "properties": {
+      "username": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "username"
+    ],
+    "type": "object"
+  },
+  "CreateMonitoringClientResponse": {
+    "allOf": [
+      {
+        "$ref": "#/components/schemas/ByomClientDto"
+      },
+      {
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      }
+    ]
+  },
   "CreateSecretBody": {
     "additionalProperties": false,
     "properties": {
@@ -4148,6 +4226,82 @@ export const specSchemas: Record<string, Record<string, unknown>> = {
     ],
     "type": "object"
   },
+  "GetBackupsResponse": {
+    "items": {
+      "$ref": "#/components/schemas/BackupDto"
+    },
+    "type": "array"
+  },
+  "GetClientsResponse": {
+    "items": {
+      "$ref": "#/components/schemas/ClusterClient"
+    },
+    "type": "array"
+  },
+  "GetClustersResponse": {
+    "items": {
+      "$ref": "#/components/schemas/Cluster"
+    },
+    "type": "array"
+  },
+  "GetCsvResponse": {
+    "type": "string"
+  },
+  "GetJsonResponse": {
+    "items": {
+      "$ref": "#/components/schemas/AuditDto"
+    },
+    "type": "array"
+  },
+  "GetMembersResponse": {
+    "items": {
+      "$ref": "#/components/schemas/Member"
+    },
+    "type": "array"
+  },
+  "GetMonitoringClientsResponse": {
+    "properties": {
+      "clients": {
+        "items": {
+          "$ref": "#/components/schemas/ByomClientDto"
+        },
+        "type": "array"
+      },
+      "status": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ByomStatus"
+          },
+          {
+            "$ref": "#/components/schemas/Record_string.never_"
+          }
+        ]
+      }
+    },
+    "required": [
+      "clients",
+      "status"
+    ],
+    "type": "object"
+  },
+  "GetSecureConnectivityStatusResponse": {
+    "properties": {
+      "status": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SecureConnectivityDto"
+          },
+          {
+            "$ref": "#/components/schemas/Record_string.never_"
+          }
+        ]
+      }
+    },
+    "required": [
+      "status"
+    ],
+    "type": "object"
+  },
   "IpAllowListBody": {
     "additionalProperties": false,
     "properties": {
@@ -4201,6 +4355,12 @@ export const specSchemas: Record<string, Record<string, unknown>> = {
       "ipwhitelist"
     ],
     "type": "object"
+  },
+  "ListExternalIdpsResponse": {
+    "items": {
+      "$ref": "#/components/schemas/ExternalIdp"
+    },
+    "type": "array"
   },
   "Member": {
     "additionalProperties": false,
@@ -4503,6 +4663,24 @@ export const specSchemas: Record<string, Record<string, unknown>> = {
       "ABORTED"
     ],
     "type": "string"
+  },
+  "RotateMonitoringClientPasswordResponse": {
+    "allOf": [
+      {
+        "$ref": "#/components/schemas/ByomClientDto"
+      },
+      {
+        "properties": {
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      }
+    ]
   },
   "SecureConnectivityDto": {
     "additionalProperties": false,

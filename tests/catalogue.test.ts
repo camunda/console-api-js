@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { OPERATION_METHODS } from '../src';
+import { isSdkError, OPERATION_METHODS } from '../src';
 import {
   buildOperationPath,
   buildOperationRequest,
@@ -58,6 +58,37 @@ describe('operation catalogue', () => {
     );
     expect(() => buildOperationRequest('getCluster', {}, BASE)).toThrow(/clusterUuid/);
   });
+
+  it.each([
+    ['dot-dot', '..'],
+    ['dot', '.'],
+    ['empty', ''],
+    ['object', { a: '/x?y' }],
+    ['empty array', []],
+    ['array of dot-dot', ['..']],
+  ])('rejects an unsafe path value (%s) in every builder, without echoing it', (_label, value) => {
+    const input = { clusterUuid: 'c1', name: value } as never;
+    for (const build of [
+      () => buildOperationRequest('deleteExternalIdp', input, BASE),
+      () => buildOperationPath('deleteExternalIdp', input),
+    ]) {
+      let caught: unknown;
+      try {
+        build();
+      } catch (e) {
+        caught = e;
+      }
+      expect(isSdkError(caught)).toBe(true);
+      expect((caught as { name: string }).name).toBe('ValidationSdkError');
+      expect(JSON.stringify(caught)).not.toContain('/x?y');
+    }
+  });
+
+  it('accepts values whose dots are percent-encoded into the segment', () => {
+    expect(buildOperationPath('deleteExternalIdp', { clusterUuid: 'c1', name: 'a/..' })).toBe(
+      '/clusters/c1/external-idps/a%2F..'
+    );
+  });
 });
 
 describe('spec metadata', () => {
@@ -77,12 +108,33 @@ describe('spec metadata', () => {
     expect(op.cli?.command).toEqual(['cluster', 'create']);
     expect(getComponentSchema(op.requestBodySchemaRef as string)?.properties).toBeDefined();
     expect(getOperationMetadata('GetCluster').cli?.positional).toEqual(['clusterUuid']);
-    const refs = JSON.stringify(specMetadata.schemas).match(/#\/components\/schemas\/\w+/g) ?? [];
+    const refs = JSON.stringify(specMetadata.schemas).match(/#\/components\/schemas\/[^"]+/g) ?? [];
     for (const ref of refs) expect(resolveSchemaRef({ $ref: ref }), ref).toBeDefined();
   });
 
   it('has unique CLI commands', () => {
     const cmds = specMetadata.operations.map((o) => o.cli?.command.join(' '));
     expect(new Set(cmds).size).toBe(cmds.length);
+  });
+});
+
+describe('inline schemas', () => {
+  it('lifts every inline request and success-response schema under a resolvable name', () => {
+    for (const op of specMetadata.operations) {
+      for (const ref of [op.requestBodySchemaRef, op.successResponseSchemaRef]) {
+        if (ref) expect(getComponentSchema(ref), `${op.operationId} -> ${ref}`).toBeDefined();
+      }
+      if (op.hasRequestBody && op.requestBodyContentTypes.includes('application/json')) {
+        expect(op.requestBodySchemaRef, op.operationId).toBeDefined();
+      }
+    }
+    expect(
+      getComponentSchema(getOperationMetadata('CreateMonitoringClient').requestBodySchemaRef!)
+        ?.required
+    ).toContain('username');
+    expect(
+      getComponentSchema(getOperationMetadata('ActivateSecureConnectivity').requestBodySchemaRef!)
+        ?.required
+    ).toEqual(expect.arrayContaining(['allowedPrincipals', 'allowedRegions']));
   });
 });
