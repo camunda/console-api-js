@@ -5,6 +5,10 @@
 //#region Import
 import { createConsoleClient, isSdkError, Secret } from '@camunda8/console-api';
 //#endregion Import
+//#region CatalogueImport
+import { buildOperationRequest, operations } from '@camunda8/console-api/operations';
+import { getOperationMetadata, specMetadata } from '@camunda8/console-api/spec-metadata';
+//#endregion CatalogueImport
 
 export async function usage() {
   //#region Usage
@@ -98,4 +102,20 @@ export function migration() {
   const admin = createConsoleClient();
   //#endregion Migration
   return admin;
+}
+
+export function catalogue() {
+  //#region Catalogue
+  operations.getCluster.path; // '/clusters/{clusterUuid}'
+  const request = buildOperationRequest(
+    'updateSecret',
+    { clusterUuid: 'c1', secretName: 's', secretValue: 'v' },
+    'https://api.cloud.camunda.io'
+  );
+  // { method: 'PUT', url: 'https://api.cloud.camunda.io/clusters/c1/secrets/s', body: { secretValue: 'v' } }
+
+  specMetadata.specHash; // 'sha256:…' of spec/console-api.json
+  getOperationMetadata('CreateCluster').cli?.command; // ['cluster', 'create']
+  //#endregion Catalogue
+  return request;
 }

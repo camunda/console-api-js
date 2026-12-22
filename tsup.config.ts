@@ -5,7 +5,7 @@ import { defineConfig } from 'tsup';
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  entry: ['src/index.ts', 'src/operations.ts', 'src/spec-metadata.ts'],
   format: ['esm', 'cjs'],
   dts: true,
   sourcemap: true,

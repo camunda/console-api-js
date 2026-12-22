@@ -9,7 +9,11 @@
     "declaration": true,
     "noEmit": true,
     "types": ["node"],
-    "paths": { "@camunda8/console-api": ["./src/index.ts"] }
+    "paths": {
+      "@camunda8/console-api": ["./src/index.ts"],
+      "@camunda8/console-api/operations": ["./src/operations.ts"],
+      "@camunda8/console-api/spec-metadata": ["./src/spec-metadata.ts"]
+    }
   },
   "include": [
     "examples",
