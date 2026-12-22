@@ -1,3 +1,10 @@
+# [0.5.0](https://github.com/camunda/console-api-js/compare/v0.4.0...v0.5.0) (2026-12-22)
+
+
+### Features
+
+* export an operation catalogue for c8ctl ([#37](https://github.com/camunda/console-api-js/issues/37)) ([fe0b4d8](https://github.com/camunda/console-api-js/commit/fe0b4d852ce14587e7d895c27f906bad8d1311c0)), closes [#35](https://github.com/camunda/console-api-js/issues/35)
+
 # [0.4.0](https://github.com/camunda/console-api-js/compare/v0.3.0...v0.4.0) (2026-12-03)
 
 
