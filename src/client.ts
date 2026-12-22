@@ -604,7 +604,12 @@ export class ConsoleClient {
     return this.call(api.deleteCluster, args, ['clusterUuid'], options);
   }
 
-  /** Get the options available for creating a cluster (channels, generations, plan types, regions). */
+  /**
+   * Get the options available for creating a cluster (channels, generations, plan types, regions).
+   *
+   * Requires the API client's Cluster scope with create permission (`CreateCluster`), although it
+   * is a read: a client with only read permissions gets HTTP 403. The spec does not document this.
+   */
   getParameters(options?: OperationOptions): Promise<T.GetParametersResponse> {
     return this.call(api.getParameters, undefined, [], options);
   }

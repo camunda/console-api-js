@@ -90,6 +90,8 @@ const consoleApi = createConsoleClient({
 });
 ```
 
+The API client's scopes decide which methods it may call; Console answers `403` (an `HttpSdkError`) otherwise. Most read methods need only the matching read permission, but `getParameters` (`GET /clusters/parameters`) needs the **Cluster** scope with create permission (`CreateCluster`), even though it is a read. A read-only client gets `403` from it. The OpenAPI spec does not document this yet.
+
 `CAMUNDA_CONSOLE_OAUTH_URL` falls back to `CAMUNDA_OAUTH_URL` when unset, for compatibility with `@camunda8/sdk`.
 
 `CAMUNDA_CUSTOM_ROOT_CERT_PATH` / `CAMUNDA_CUSTOM_ROOT_CERT_STRING` add a PEM root certificate (for a private or self-signed CA) to the system trust store for both Console API and OAuth token requests. A relative path resolves against `process.cwd()`; the path wins if both are set. A warning is logged if the certificate is not self-issued. This uses an undici `dispatcher`, because built-in `fetch` ignores an `https.Agent`.
