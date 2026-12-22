@@ -236,6 +236,32 @@ The ergonomics alignment with OCA (issue #13) landed before the first npm releas
 | `ConsoleApiConfigError`                                                       | `CamundaConfigurationError` (aggregates every problem)                                                                         |
 | `instanceof` checks                                                           | `isSdkError(e)` + `e.name` switch                                                                                              |
 
+## Operation catalogue
+
+For tools that generate a surface for every operation (for example c8ctl), the package exports the
+catalogue it was generated from, versioned with the SDK:
+
+<!-- snippet-source: examples/readme.ts | regions: CatalogueImport+Catalogue -->
+```ts
+import { buildOperationRequest, operations } from '@camunda8/console-api/operations';
+import { getOperationMetadata, specMetadata } from '@camunda8/console-api/spec-metadata';
+
+operations.getCluster.path; // '/clusters/{clusterUuid}'
+const request = buildOperationRequest(
+  'updateSecret',
+  { clusterUuid: 'c1', secretName: 's', secretValue: 'v' },
+  'https://api.cloud.camunda.io'
+);
+// { method: 'PUT', url: 'https://api.cloud.camunda.io/clusters/c1/secrets/s', body: { secretValue: 'v' } }
+
+specMetadata.specHash; // 'sha256:…' of spec/console-api.json
+getOperationMetadata('CreateCluster').cli?.command; // ['cluster', 'create']
+```
+
+`operations` is keyed by `ConsoleClient` method name; `specMetadata` by spec `operationId`, with
+`methodName` linking the two. The shapes match the `./operations` and `./spec-metadata` subpaths of
+`@camunda8/hub-api`.
+
 ## Low-level access
 
 The client is generated from the published OpenAPI spec with [`@hey-api/openapi-ts`](https://heyapi.dev). All request and response types are exported, and the zod schemas are available as `schemas`. `consoleClient.client` is the underlying generated client. Prefer the facade methods for anything that takes a path parameter: the path-safety check above runs in the facade, so a raw `consoleClient.client.delete({ url, path })` with a hand-built `path` is responsible for its own values. The credential endpoint's retry exception is recognized by URL in the transport, so it applies to low-level calls too.

@@ -13,6 +13,18 @@
       "import": "./dist/index.js",
       "require": "./dist/index.cjs",
       "default": "./dist/index.js"
+    },
+    "./operations": {
+      "types": "./dist/operations.d.ts",
+      "import": "./dist/operations.js",
+      "require": "./dist/operations.cjs",
+      "default": "./dist/operations.js"
+    },
+    "./spec-metadata": {
+      "types": "./dist/spec-metadata.d.ts",
+      "import": "./dist/spec-metadata.js",
+      "require": "./dist/spec-metadata.cjs",
+      "default": "./dist/spec-metadata.js"
     }
   },
   "author": "josh.wulf@camunda.com",
@@ -32,7 +44,7 @@
     "spec:fetch": "tsx scripts/fetch-spec.ts",
     "spec:check": "tsx scripts/fetch-spec.ts --check",
     "generate": "npm run spec:fetch && npm run generate:offline",
-    "generate:offline": "rimraf src/gen && openapi-ts",
+    "generate:offline": "rimraf src/gen && openapi-ts && tsx scripts/generate-catalogue.ts",
     "build": "npm run generate && npm run sync-readme:check && npm run typecheck && npm run lint && npm run bundle",
     "test": "vitest run",
     "test:integration": "CONSOLE_API_INTEGRATION=1 vitest run",
